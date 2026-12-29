@@ -1,193 +1,186 @@
-# Klasifikasi Fetal Health dengan MLP & Optimizer AdamW
+# Klasifikasi Fetal Health dengan MLP
 
-Proyek Jaringan Syaraf Tiruan untuk mengklasifikasikan kesehatan janin (*fetal health*) ke dalam tiga kelas menggunakan model **Multi-Layer Perceptron (MLP)** dan optimizer **AdamW**.
+Proyek Jaringan Syaraf Tiruan untuk mengklasifikasikan kesehatan janin (*fetal health*) ke dalam tiga kelas menggunakan **Multi-Layer Perceptron (MLP)**.
+
+Fokus proyek saat ini adalah eksperimen sistematis **48 kombinasi** arsitektur, regularisasi, loss function, dan optimizer pada notebook `model_architecture_comparison_fast.ipynb`. Model terbaik hasil eksperimen disimpan di `model/fetal_health_model.keras`, dan tiga model terbaik tersedia di `model/top_3_best_models.zip`.
 
 ## Dataset
 
 Dataset yang digunakan adalah **Fetal Health Classification** dari Kaggle:
 
 - Sumber: [Fetal Health Classification](https://www.kaggle.com/datasets/andrewmvd/fetal-health-classification/data)
-- Jumlah data: 2.126 baris, 21 fitur klinis numerik (cardiotocography)
+- Jumlah data: 2.126 baris, 21 fitur klinis numerik (cardiotocography), tanpa nilai kosong
 - Target: `fetal_health` dengan 3 kelas:
-  - `1` → Normal
-  - `2` → Suspect
-  - `3` → Pathological
+  - `1` → Normal (1.655 data)
+  - `2` → Suspect (295 data)
+  - `3` → Pathological (176 data)
 
 Pada tahap pelatihan, label target digeser menjadi `0, 1, 2` (`y - 1`) agar sesuai dengan indeks output softmax.
 
-## Arsitektur Model
+## Eksperimen Sistematis (48 Kombinasi)
 
-```mermaid
-flowchart LR
-    subgraph Input_Layer ["Input Layer"]
-        IN["<b>Input Layer</b><br/>21 Fitur Klinis<br/>(StandardScaler)<br/>Shape: (None, 21)"]
-    end
+Notebook `model_architecture_comparison_fast.ipynb` menguji seluruh kombinasi:
 
-    subgraph Hidden_Layers ["Hidden Layers (MLP)"]
-        D1["<b>Hidden Layer 1</b><br/>Dense: 128 Neuron<br/>Aktivasi: ReLU<br/>Params: 2.816"]
-        DR1["<b>Dropout 1</b><br/>Rate: 0.3 (30%)"]
+- **Arsitektur (3):** Shallow (`64`), Medium (`128 -> 64`), Deep (`256 -> 128 -> 64`) — semua hidden layer `relu`, output `Dense(3, softmax)`
+- **Regularisasi (4):** Tanpa Regularisasi, Dropout (`rate=0.3` di setiap hidden layer), EarlyStopping (`patience=10`), Dropout + EarlyStopping
+- **Loss function (2):** `sparse_categorical_crossentropy`, `binary_crossentropy` (target *one-hot*)
+- **Optimizer (2):** `adam` (`learning_rate=0.001`), `rmsprop` (`learning_rate=0.001`)
 
-        D2["<b>Hidden Layer 2</b><br/>Dense: 64 Neuron<br/>Aktivasi: ReLU<br/>Params: 8.256"]
-        DR2["<b>Dropout 2</b><br/>Rate: 0.2 (20%)"]
+Total: **3 × 4 × 2 × 2 = 48 kombinasi**.
 
-        D3["<b>Hidden Layer 3</b><br/>Dense: 32 Neuron<br/>Aktivasi: ReLU<br/>Params: 2.080"]
-        DR3["<b>Dropout 3</b><br/>Rate: 0.2 (20%)"]
-    end
+Konfigurasi pelatihan:
 
-    subgraph Output_Layer ["Output Layer"]
-        OUT["<b>Output Layer</b><br/>Dense: 3 Neuron<br/>Aktivasi: Softmax<br/>Params: 99"]
-    end
+| Komponen | Nilai |
+|---|---|
+| Split | 80/20 stratified, `random_state=42` → 1.700 train / 426 test |
+| Validasi | 80/20 dari data train (340 sampel validasi), `sample_weight` class weight seimbang |
+| Scaling | `StandardScaler` di-fit pada data train saja |
+| Seed | `42` per kombinasi |
+| Epoch maksimal | 100 |
+| Batch size | 32 |
+| EarlyStopping | `monitor='val_loss'`, `patience=10`, `restore_best_weights=True` (hanya jika dipilih) |
+| Metrik | Test Accuracy dan Macro F1-Score dihitung dari `argmax` probabilitas output |
 
-    subgraph Classification ["Prediksi Kelas (fetal_health)"]
-        C0["<b>Kelas 0:</b> Normal"]
-        C1["<b>Kelas 1:</b> Suspect"]
-        C2["<b>Kelas 2:</b> Pathological"]
-    end
+`Train Acc` dan `Val Acc` diambil dari epoch terbaik (minimum `val_loss`) untuk kombinasi dengan EarlyStopping, dan dari epoch terakhir untuk kombinasi tanpa EarlyStopping. Metrik test selalu dihitung dari bobot final.
 
-    IN --> D1 --> DR1 --> D2 --> DR2 --> D3 --> DR3 --> OUT
-    OUT --> C0
-    OUT --> C1
-    OUT --> C2
+## Hasil Eksperimen
 
-    classDef inputStyle fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,color:#0d47a1;
-    classDef denseStyle fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
-    classDef dropStyle fill:#fff3e0,stroke:#ef6c00,stroke-width:1.5px,stroke-dasharray: 5 5,color:#e65100;
-    classDef outStyle fill:#f3e5f5,stroke:#6a1b9a,stroke-width:2px,color:#4a148c;
-    classDef classStyle fill:#eceff1,stroke:#455a64,stroke-width:1.5px,color:#263238;
+Sumber angka: `docs/experiment_results.csv` (cocok dengan grafik di `docs/` dan model di `model/top_3_best_models.zip`).
 
-    class IN inputStyle;
-    class D1,D2,D3 denseStyle;
-    class DR1,DR2,DR3 dropStyle;
-    class OUT outStyle;
-    class C0,C1,C2 classStyle;
-```
+### Model Terbaik
 
-**Total parameter:** 13.251 parameter (semua trainable).
+**Deep (`256 -> 128 -> 64`) + Dropout 0.3 + `binary_crossentropy` + `adam`**
 
-### Ringkasan Model (`model.summary()`)
+| Metrik | Nilai |
+|---|---|
+| Test Accuracy | **92.49%** |
+| Macro F1-Score | 0.8615 |
+| Test Loss | 0.2652 |
+| Train Accuracy | 97.50% |
+| Validation Accuracy | 92.65% |
+| Epoch | 100 (val_loss minimum di epoch 29) |
+| Waktu latih | 22,9 detik |
 
-```
-Model: "sequential"
+Kombinasi paling stabil (sesuai ringkasan notebook: kandidat dalam 1% akurasi terbaik dengan gap Train–Val terkecil) adalah **Deep + Dropout + `sparse_categorical_crossentropy` + `adam`** dengan Test Acc 91,55%, Macro F1 0,8550, dan gap Train–Val 0,0096 (0,96 poin persentase).
 
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
-┃ Layer (type)                    ┃ Output Shape           ┃       Param # ┃
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
-│ dense (Dense)                   │ (None, 128)            │         2,816 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dropout (Dropout)               │ (None, 128)            │             0 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dense_1 (Dense)                 │ (None, 64)             │         8,256 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dropout_1 (Dropout)             │ (None, 64)             │             0 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dense_2 (Dense)                 │ (None, 32)             │         2,080 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dropout_2 (Dropout)             │ (None, 32)             │             0 │
-├─────────────────────────────────┼────────────────────────┼───────────────┤
-│ dense_3 (Dense)                 │ (None, 3)              │            99 │
-└─────────────────────────────────┴────────────────────────┴───────────────┘
+### Top-10 Kombinasi
 
- Total params: 13,251 (51.76 KB)
- Trainable params: 13,251 (51.76 KB)
- Non-trainable params: 0 (0.00 B)
-```
+| # | Arsitektur | Regularisasi | Loss | Optimizer | Train Acc | Val Acc | Test Acc | Macro F1 | Test Loss | Epoch | Waktu (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Deep (256→128→64) | Dropout | binary CE | adam | 97,50% | 92,65% | **92,49%** | 0,8615 | 0,2652 | 100 | 22,9 |
+| 2 | Medium (128→64) | Dropout | binary CE | adam | 93,90% | 92,65% | 91,78% | **0,8757** | 0,2314 | 100 | 17,2 |
+| 3 | Deep (256→128→64) | Tanpa Regularisasi | sparse CE | adam | 99,26% | 93,24% | 91,78% | 0,8455 | 0,6465 | 100 | 17,9 |
+| 4 | Deep (256→128→64) | Tanpa Regularisasi | binary CE | adam | 99,04% | 94,12% | 91,78% | 0,8367 | 0,4022 | 100 | 18,6 |
+| 5 | Deep (256→128→64) | Dropout | sparse CE | adam | 94,78% | 93,82% | 91,55% | 0,8550 | 0,4085 | 100 | 19,1 |
+| 6 | Medium (128→64) | Tanpa Regularisasi | binary CE | adam | 98,68% | 92,94% | 90,38% | 0,8068 | 0,3188 | 100 | 18,6 |
+| 7 | Deep (256→128→64) | Tanpa Regularisasi | sparse CE | rmsprop | 98,75% | 92,65% | 90,14% | 0,8251 | 0,9844 | 100 | 16,8 |
+| 8 | Medium (128→64) | Tanpa Regularisasi | sparse CE | adam | 98,97% | 93,82% | 90,14% | 0,8177 | 0,6241 | 100 | 16,7 |
+| 9 | Medium (128→64) | Dropout | sparse CE | adam | 93,24% | 92,35% | 89,91% | 0,8388 | 0,3939 | 100 | 17,1 |
+| 10 | Deep (256→128→64) | Tanpa Regularisasi | binary CE | rmsprop | 98,97% | 94,71% | 89,91% | 0,8215 | 0,5678 | 100 | 19,6 |
 
-## Tahapan Pemrosesan & Pelatihan
+Seluruh 48 kombinasi berada pada rentang Test Accuracy 86,85%–92,49% dan Macro F1 0,7901–0,8757. Total waktu latih run ini ±685 detik (rata-rata 14,3 detik per kombinasi).
 
-1. **Pra-pemrosesan data**
-   - Pemisahan fitur dan target (`fetal_health`), lalu label digeser `1–3` → `0–2`.
-   - Train-test split 80% / 20% dengan `stratify=y` dan `random_state=42`.
-   - Normalisasi fitur menggunakan `StandardScaler` (fit pada data train).
-   - Perhitungan *class weight* seimbang untuk menangani ketidakseimbangan kelas.
-2. **Arsitektur & kompilasi**
-   - Optimizer: `AdamW(learning_rate=0.001, weight_decay=1e-4)`
-   - Loss: `sparse_categorical_crossentropy`
-   - Metrik: `accuracy`
-3. **Pelatihan**
-   - Epoch maksimal: 150, batch size: 32
-   - `validation_split=0.2` dari data train
-   - `EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True)`
-   - Menggunakan `class_weight` hasil perhitungan.
-4. **Evaluasi & penyimpanan**
-   - Evaluasi pada data test, menampilkan classification report dan confusion matrix.
-   - Model disimpan dalam format Keras (`fetal_health_model.keras`).
+### Ringkasan per Kategori Hyperparameter
 
-## Hasil Evaluasi
-
-```
-Test Accuracy: 90.61%
-Test Loss: 0.4523
-```
-
-Classification Report pada data test (426 sampel):
-
-```
-              precision    recall  f1-score   support
-
-      Normal       0.97      0.93      0.95       332
-     Suspect       0.65      0.80      0.72        59
-Pathological       0.84      0.89      0.86        35
-
-    accuracy                           0.91       426
-   macro avg       0.82      0.87      0.84       426
-weighted avg       0.92      0.91      0.91       426
-```
-
-| Kelas | Precision | Recall | F1-Score | Support |
+| Kategori | Nilai | Rata-rata Test Acc | Test Acc Tertinggi | Rata-rata Macro F1 |
 |---|---|---|---|---|
-| Normal | 0,97 | 0,93 | 0,95 | 332 |
-| Suspect | 0,65 | 0,80 | 0,72 | 59 |
-| Pathological | 0,84 | 0,89 | 0,86 | 35 |
-| **Macro Avg** | 0,82 | 0,87 | 0,84 | 426 |
-| **Weighted Avg** | 0,92 | 0,91 | 0,91 | 426 |
+| Arsitektur | Deep | 89,30% | 92,49% | 0,8246 |
+| | Medium | 89,03% | 91,78% | 0,8219 |
+| | Shallow | 88,41% | 89,20% | 0,8187 |
+| Optimizer | adam | 89,45% | 92,49% | 0,8296 |
+| | rmsprop | 88,38% | 90,14% | 0,8139 |
+| Loss | binary_crossentropy | 88,94% | 92,49% | 0,8224 |
+| | sparse_categorical_crossentropy | 88,89% | 91,78% | 0,8211 |
+| Regularisasi | Tanpa Regularisasi | 89,79% | 91,78% | 0,8243 |
+| | Dropout | 89,59% | 92,49% | 0,8313 |
+| | EarlyStopping | 88,44% | 89,44% | 0,8215 |
+| | Dropout + EarlyStopping | 87,83% | 88,73% | 0,8099 |
 
-### Kurva Pelatihan
+Catatan analisis:
 
-![Grafik Training vs Validation Loss dan Accuracy](docs/graf_training_vs_val.png)
+- **Arsitektur:** Deep dan Medium sedikit lebih baik dari Shallow; model terbaik memakai Deep.
+- **Optimizer:** `adam` konsisten mengungguli `rmsprop` pada rata-rata maupun skor tertinggi.
+- **Loss:** `binary_crossentropy` dan `sparse_categorical_crossentropy` nyaris setara; `binary_crossentropy` memberi model terbaik dan Macro F1 tertinggi.
+- **Regularisasi:** Tanpa regularisasi punya rata-rata akurasi tertinggi tetapi paling overfit (Train Acc sampai 99,26% vs Val Acc ±93%). Dropout menghasilkan model terbaik dan rata-rata Macro F1 tertinggi. EarlyStopping (patience 10) justru menurunkan performa rata-rata karena berhenti terlalu awal (rata-rata ±60 epoch vs 100 epoch tanpa ES).
+- **Kesimpulan:** Top-10 didominasi arsitektur Deep/Medium dengan optimizer `adam`; kombinasi terbaik adalah **Deep + Dropout + `binary_crossentropy` + `adam`**.
 
-Kurva loss dan accuracy menunjukkan model konvergen relatif cepat: loss train dan validasi turun tajam pada awal epoch lalu stabil di kisaran ~0,1–0,2, sementara accuracy train dan validasi stabil di sekitar 0,90–0,95. Tidak terlihat indikasi overfitting berat; early stopping menghentikan pelatihan setelah validasi tidak membaik.
+### Grafik Perbandingan
 
-### Confusion Matrix
+Top-10 kombinasi terbaik (Test Accuracy vs Macro F1-Score):
 
-![Confusion Matrix](docs/confusion_matrix.png)
+![Top-10 Kombinasi Terbaik](docs/comparison_top_models.png)
 
-| True \ Predicted | Normal | Suspect | Pathological |
+Rata-rata dan skor tertinggi per kategori hyperparameter:
+
+![Perbandingan per Kategori Hyperparameter](docs/comparison_by_hyperparams.png)
+
+Kurva training vs validation 3 model terbaik:
+
+![Kurva 3 Model Terbaik](docs/best_models_learning_curves.png)
+
+Arsitektur 3 model terbaik:
+
+![Arsitektur 3 Model Terbaik](docs/arsitektur_top3_jst.drawio.png)
+
+## Model Tersimpan
+
+### Model Terbaik (`model/fetal_health_model.keras`)
+
+`model/fetal_health_model.keras` adalah salinan model Rank 1 hasil eksperimen 48 kombinasi:
+
+- Arsitektur: Deep `Dense(256, relu) -> Dropout(0.3) -> Dense(128, relu) -> Dropout(0.3) -> Dense(64, relu) -> Dropout(0.3) -> Dense(3, softmax)`
+- Training: `binary_crossentropy` (target one-hot), optimizer `adam(learning_rate=0.001)`, 100 epoch, batch size 32, seed 42, class weight seimbang
+- Hasil test: **Accuracy 92,49%**, Macro F1 0,8615, loss 0,2652
+
+### Tiga Model Terbaik Eksperimen
+
+`model/top_3_best_models.zip` berisi 3 model `.keras` hasil eksperimen 48 kombinasi:
+
+| Rank | File | Arsitektur | Konfigurasi |
 |---|---|---|---|
-| **Normal** | 308 | 21 | 3 |
-| **Suspect** | 9 | 47 | 3 |
-| **Pathological** | 0 | 4 | 31 |
-
-Dari 426 data test, mayoritas kesalahan terjadi pada kelas **Suspect** yang sering tertukar dengan **Normal** maupun **Pathological** — wajar karena kelas Suspect berada di antara dua kelas lain dan jumlah sampelnya lebih sedikit. Tidak ada sampel Pathological yang salah diprediksi sebagai Normal.
+| 1 | `best_model_rank1_deep_adam.keras` | Deep `256 -> 128 -> 64` | Dropout 0.3, `binary_crossentropy`, adam |
+| 2 | `best_model_rank2_medium_adam.keras` | Medium `128 -> 64` | Dropout 0.3, `binary_crossentropy`, adam |
+| 3 | `best_model_rank3_deep_adam.keras` | Deep `256 -> 128 -> 64` | Tanpa regularisasi, `sparse_categorical_crossentropy`, adam |
 
 ## Struktur Repositori
 
 ```
 .
-├── adamW_mlp.ipynb              # Notebook utama (pelatihan, evaluasi, penyimpanan model)
+├── model_architecture_comparison_fast.ipynb  # Notebook utama: eksperimen 48 kombinasi
 ├── model/
-│   └── fetal_health_model.keras # Model hasil pelatihan
+│   ├── fetal_health_model.keras              # Model terbaik (Rank 1) hasil eksperimen
+│   └── top_3_best_models.zip                 # 3 model terbaik eksperimen 48 kombinasi
 ├── docs/
-│   ├── dataset.md               # Sumber dataset
-│   ├── confusion_matrix.png     # Hasil confusion matrix pada data test
-│   └── graf_training_vs_val.png # Kurva training vs validation loss & accuracy
+│   ├── dataset.md                            # Sumber dataset
+│   ├── experiment_results.csv                # Hasil lengkap 48 kombinasi (ditulis notebook)
+│   ├── comparison_top_models.png             # Grafik Top-10 kombinasi terbaik
+│   ├── comparison_by_hyperparams.png         # Grafik rata-rata & skor tertinggi per kategori
+│   ├── best_models_learning_curves.png       # Kurva training vs validation 3 model terbaik
+│   └── arsitektur_top3_jst.drawio.png        # Diagram arsitektur 3 model terbaik
 ├── AGENTS.md
 └── README.md
 ```
 
 ## Cara Menjalankan
 
-Notebook dirancang untuk **Google Colab**:
+Notebook dirancang untuk **Google Colab**, tetapi dapat dijalankan lokal jika TensorFlow tersedia:
 
-1. Buka `adamW_mlp.ipynb` di Google Colab.
-2. Unduh dataset `fetal_health.csv` dari Kaggle, lalu letakkan di Google Drive pada path:
-   `/content/drive/MyDrive/Colab Notebooks/jst/dataset/fetal_health.csv`
-   (atau sesuaikan `file_path` pada notebook bila disimpan di lokasi lain).
-3. Jalankan seluruh sel secara berurutan.
-4. Model akan tersimpan sebagai `fetal_health_model.keras` dan diunduh melalui `google.colab.files.download`.
+1. Buka `model_architecture_comparison_fast.ipynb` di Google Colab (sel pertama otomatis mount Google Drive) atau Jupyter lokal.
+2. Siapkan dataset `fetal_health.csv` dari Kaggle. Notebook mencari file di salah satu path berikut:
+   - `/content/drive/MyDrive/Colab Notebooks/jst/dataset/fetal_health.csv`
+   - `dataset/fetal_health.csv`
+   - `fetal_health.csv`
+   - `../fetal_health.csv`
+3. Jalankan seluruh sel secara berurutan. Notebook akan:
+   - melatih 48 kombinasi (sekitar 5–15 menit tergantung hardware),
+   - menulis/menimpa `docs/experiment_results.csv`,
+   - membuat grafik `docs/comparison_top_models.png`, `docs/comparison_by_hyperparams.png`, dan `docs/best_models_learning_curves.png`,
+   - menampilkan ringkasan analisis di sel terakhir (model terbaik, rata-rata per kategori, model paling stabil).
+4. Notebook **tidak** menyimpan file model otomatis; arsip `model/top_3_best_models.zip` dan diagram `docs/arsitektur_top3_jst.drawio.png` merupakan artefak hasil run yang disimpan manual.
 
-> **Catatan inferensi:** `StandardScaler` tidak ikut tersimpan di file model. Untuk prediksi pada data baru, lakukan scaling fitur dengan cara yang sama seperti saat pelatihan (fit pada data train), dan petakan indeks kelas `0–2` kembali ke label `1–3` / nama kelas bila diperlukan.
+> **Catatan inferensi:** `StandardScaler` tidak ikut tersimpan di dalam file `.keras`. Untuk prediksi pada data baru, terapkan urutan 21 fitur yang sama, lakukan scaling dengan cara yang sama seperti saat pelatihan (fit pada data train), lalu gunakan `argmax` output softmax dan petakan indeks kelas `0–2` kembali ke label `1–3` / nama kelas (`Normal`, `Suspect`, `Pathological`).
 
 ## Kebutuhan
 
-- Python 3 dengan TensorFlow / Keras (lingkungan bawaan Google Colab)
-- `scikit-learn`, `pandas`, `numpy`, `matplotlib`, `seaborn`
+- Python 3 dengan TensorFlow / Keras
+- `scikit-learn`, `pandas`, `numpy`, `matplotlib`, `seaborn`, `jupyter`/`google-colab`

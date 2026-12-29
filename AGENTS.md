@@ -1,17 +1,18 @@
 # AGENTS.md
 
 ## Repo shape
-- This repo is a single Colab notebook (`adamW_mlp.ipynb`) plus a saved model (`model/fetal_health_model.keras`) and `docs/dataset.md`. There is no package, test suite, or build config.
-- The notebook's markdown/comments are in Indonesian; keep that style if editing it.
+- This repo centers on a single Colab/Jupyter notebook (`model_architecture_comparison_fast.ipynb`) that runs a 48-combination MLP experiment (3 architectures x 4 regularizations x 2 losses x 2 optimizers), plus saved artifacts in `model/` and `docs/`. There is no package, test suite, or build config.
+- Notebook markdown/comments and README are in Indonesian; keep that style if editing.
+- `model/fetal_health_model.keras` is the Rank 1 model (Deep 256->128->64, Dropout 0.3, `binary_crossentropy`, adam); `model/top_3_best_models.zip` holds the top 3 `.keras` files. The notebook itself does not save model files; those artifacts come from the run documented in `docs/experiment_results.csv`.
 
 ## Running / reproducing
-- The notebook is written for Google Colab: it mounts Google Drive and loads the Fetal Health dataset from the hardcoded path `/content/drive/MyDrive/Colab Notebooks/jst/dataset/fetal_health.csv` (source: Kaggle `andrewmvd/fetal-health-classification`). The CSV is not committed; outside Colab, change that path or place the file accordingly.
-- The notebook ends with `google.colab.files.download(...)`; on non-Colab runtimes those final cells will fail after the model is saved (the `.keras` file is written first).
-- Training dependencies are whatever Colab provides: `tensorflow`, `scikit-learn`, `pandas`, `numpy`, `matplotlib`, `seaborn`. No pinned versions exist.
+- The notebook is written for Google Colab: it mounts Google Drive when available and searches for `fetal_health.csv` in `/content/drive/MyDrive/Colab Notebooks/jst/dataset/`, `dataset/`, `fetal_health.csv`, `../fetal_health.csv` (source: Kaggle `andrewmvd/fetal-health-classification`). The CSV is not committed.
+- Running all cells trains 48 combinations (~5-15 min), writes `docs/experiment_results.csv`, and regenerates `docs/comparison_top_models.png`, `docs/comparison_by_hyperparams.png`, and `docs/best_models_learning_curves.png`. The final cell prints the best/stable model summary.
+- Dependencies are whatever Colab provides: `tensorflow`, `scikit-learn`, `pandas`, `numpy`, `matplotlib`, `seaborn`. No pinned versions exist.
 
 ## Model conventions (matters for inference)
-- Dataset: 21 numeric features -> target `fetal_health` (1=Normal, 2=Suspect, 3=Pathological). The notebook shifts targets to 0/1/2 (`y - 1`) before training, and evaluates with `target_names = ['Normal', 'Suspect', 'Pathological']`.
-- Split: `train_test_split(test_size=0.2, stratify=y, random_state=42)`; scaling: `StandardScaler` fit on train only; validation is `validation_split=0.2` inside `model.fit`.
-- Model: MLP `Dense(128, relu) -> Dropout(0.3) -> Dense(64, relu) -> Dropout(0.2) -> Dense(32, relu) -> Dropout(0.2) -> Dense(3, softmax)`, trained with `tf.keras.optimizers.AdamW(learning_rate=0.001, weight_decay=1e-4)`, `sparse_categorical_crossentropy`, balanced class weights, `EarlyStopping(val_loss, patience=15, restore_best_weights=True)`, 150 epochs, batch size 32.
-- Any inference code must apply the same feature ordering and `StandardScaler` fit on the training split (the scaler is not persisted), and subtract 1 from class index / map back to labels 1..3 as needed.
-- The saved `model/fetal_health_model.keras` is the trained artifact; retraining overwrites/saves a file named `fetal_health_model.keras` in the working directory.
+- Dataset: 21 numeric features -> target `fetal_health` (1=Normal, 2=Suspect, 3=Pathological). Training shifts targets to 0/1/2 (`y - 1`).
+- Preprocessing: `train_test_split(test_size=0.2, stratify=y, random_state=42)` -> 1.700 train / 426 test; `StandardScaler` fit on train only; validation is an 80/20 split of the training data (340 validation samples); balanced class weights applied via `sample_weight`.
+- Training grid: architectures Shallow `[64]`, Medium `[128, 64]`, Deep `[256, 128, 64]` (ReLU); regularizations none / Dropout 0.3 / EarlyStopping (`val_loss`, patience 10, restore best weights) / both; losses `sparse_categorical_crossentropy` or `binary_crossentropy` (one-hot targets); optimizers adam and rmsprop (lr 0.001); seed 42, 100 epochs, batch 32. `binary_crossentropy` is used on the 3-class softmax output by design.
+- Saved Rank 1 model: `Dense(256, relu) -> Dropout(0.3) -> Dense(128, relu) -> Dropout(0.3) -> Dense(64, relu) -> Dropout(0.3) -> Dense(3, softmax)`, Test Accuracy 92.49%, Macro F1 0.8615.
+- Any inference code must apply the same feature ordering and `StandardScaler` fit on the training split (the scaler is not persisted), and map class index 0..2 back to labels 1..3 / class names as needed.
