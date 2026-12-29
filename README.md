@@ -64,6 +64,34 @@ flowchart LR
 
 **Total parameter:** 13.251 parameter (semua trainable).
 
+### Ringkasan Model (`model.summary()`)
+
+```
+Model: "sequential"
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Layer (type)                    ┃ Output Shape           ┃       Param # ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ dense (Dense)                   │ (None, 128)            │         2,816 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dropout (Dropout)               │ (None, 128)            │             0 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dense_1 (Dense)                 │ (None, 64)             │         8,256 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dropout_1 (Dropout)             │ (None, 64)             │             0 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dense_2 (Dense)                 │ (None, 32)             │         2,080 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dropout_2 (Dropout)             │ (None, 32)             │             0 │
+├─────────────────────────────────┼────────────────────────┼───────────────┤
+│ dense_3 (Dense)                 │ (None, 3)              │            99 │
+└─────────────────────────────────┴────────────────────────┴───────────────┘
+
+ Total params: 13,251 (51.76 KB)
+ Trainable params: 13,251 (51.76 KB)
+ Non-trainable params: 0 (0.00 B)
+```
+
 ## Tahapan Pemrosesan & Pelatihan
 
 1. **Pra-pemrosesan data**
@@ -86,12 +114,24 @@ flowchart LR
 
 ## Hasil Evaluasi
 
-Berdasarkan data test (426 sampel):
+```
+Test Accuracy: 90.61%
+Test Loss: 0.4523
+```
 
-| Metrik | Nilai |
-|---|---|
-| Test Accuracy | **90,61%** |
-| Test Loss | 0,4523 |
+Classification Report pada data test (426 sampel):
+
+```
+              precision    recall  f1-score   support
+
+      Normal       0.97      0.93      0.95       332
+     Suspect       0.65      0.80      0.72        59
+Pathological       0.84      0.89      0.86        35
+
+    accuracy                           0.91       426
+   macro avg       0.82      0.87      0.84       426
+weighted avg       0.92      0.91      0.91       426
+```
 
 | Kelas | Precision | Recall | F1-Score | Support |
 |---|---|---|---|---|
@@ -101,6 +141,24 @@ Berdasarkan data test (426 sampel):
 | **Macro Avg** | 0,82 | 0,87 | 0,84 | 426 |
 | **Weighted Avg** | 0,92 | 0,91 | 0,91 | 426 |
 
+### Kurva Pelatihan
+
+![Grafik Training vs Validation Loss dan Accuracy](docs/graf_training_vs_val.png)
+
+Kurva loss dan accuracy menunjukkan model konvergen relatif cepat: loss train dan validasi turun tajam pada awal epoch lalu stabil di kisaran ~0,1–0,2, sementara accuracy train dan validasi stabil di sekitar 0,90–0,95. Tidak terlihat indikasi overfitting berat; early stopping menghentikan pelatihan setelah validasi tidak membaik.
+
+### Confusion Matrix
+
+![Confusion Matrix](docs/confusion_matrix.png)
+
+| True \ Predicted | Normal | Suspect | Pathological |
+|---|---|---|---|
+| **Normal** | 308 | 21 | 3 |
+| **Suspect** | 9 | 47 | 3 |
+| **Pathological** | 0 | 4 | 31 |
+
+Dari 426 data test, mayoritas kesalahan terjadi pada kelas **Suspect** yang sering tertukar dengan **Normal** maupun **Pathological** — wajar karena kelas Suspect berada di antara dua kelas lain dan jumlah sampelnya lebih sedikit. Tidak ada sampel Pathological yang salah diprediksi sebagai Normal.
+
 ## Struktur Repositori
 
 ```
@@ -109,7 +167,9 @@ Berdasarkan data test (426 sampel):
 ├── model/
 │   └── fetal_health_model.keras # Model hasil pelatihan
 ├── docs/
-│   └── dataset.md               # Sumber dataset
+│   ├── dataset.md               # Sumber dataset
+│   ├── confusion_matrix.png     # Hasil confusion matrix pada data test
+│   └── graf_training_vs_val.png # Kurva training vs validation loss & accuracy
 ├── AGENTS.md
 └── README.md
 ```
